@@ -21,5 +21,5 @@ export const toContract = (bytes: Uint8Array): Recipient => ({
   right: { bytes: new Uint8Array(32) },
 });
 
-/** The zero `UserAddress`; the core `_mint` must reject it. */
+/** The zero `UserAddress`; the core `_mint` rejects any zero recipient. */
 export const ZERO_USER: Recipient = toUser(new Uint8Array(32));

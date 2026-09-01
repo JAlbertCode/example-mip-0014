@@ -4,9 +4,13 @@
 // circuit-context machinery so tests read like plain method calls. No proof
 // server or devnet is required; circuits run against an in-memory ledger.
 //
-// Scope: `mint` works here, but `burn` also consumes a real unshielded input coin
-// that only exists in a live transaction, so the simulator exercises burn's
-// authorization guard but not the coin movement.
+// The mintable example is permissionless: `mint` has no access control, so anyone
+// can call it. That is a valid configuration for open-contribution and game-style
+// tokens; restricting issuance is a separate policy, out of scope for MIP-0014.
+//
+// There is no burn method: burning is a native wallet send to the all-zeroes
+// `UserAddress`, not a contract circuit, so it is not exercised through the
+// contract here.
 
 import {
   type CircuitContext,
@@ -19,13 +23,10 @@ import {
   type Ledger,
   ledger,
 } from '../contracts/managed/mintable-unshielded-token/contract/index.js';
-import {
-  createMintablePrivateState,
-  type MintablePrivateState,
-  witnesses,
-} from './witnesses.js';
-import { authPublicKey } from './commitment.js';
 import type { Recipient } from './recipient.js';
+
+// The mintable example declares no witnesses: it has no authorization.
+type EmptyPrivateState = Record<string, never>;
 
 export type SimulatorParams = {
   name: string;
@@ -33,32 +34,27 @@ export type SimulatorParams = {
   decimals: bigint;
   /** 32-byte domain separator; immutable once deployed. */
   domain: Uint8Array;
-  /** 32-byte minter authorization secret (stays in private state). */
-  minterSecret: Uint8Array;
   contractAddress?: string;
   coinPublicKey?: string;
 };
 
 export class MintableUnshieldedTokenSimulator {
   readonly contractAddress: string;
-  private readonly contract: Contract<MintablePrivateState>;
-  private context: CircuitContext<MintablePrivateState>;
+  private readonly contract: Contract<EmptyPrivateState>;
+  private context: CircuitContext<EmptyPrivateState>;
 
   constructor(params: SimulatorParams) {
     const coinPK = params.coinPublicKey ?? '0'.repeat(64);
     this.contractAddress = params.contractAddress ?? sampleContractAddress();
-    this.contract = new Contract<MintablePrivateState>(witnesses);
-
-    const privateState = createMintablePrivateState(params.minterSecret);
-    const minterCommitment = authPublicKey(params.minterSecret);
+    // No witnesses: the mintable example uses no authorization.
+    this.contract = new Contract<EmptyPrivateState>({});
 
     const init = this.contract.initialState(
-      createConstructorContext(privateState, coinPK),
+      createConstructorContext({}, coinPK),
       params.name,
       params.symbol,
       params.decimals,
       params.domain,
-      minterCommitment,
     );
 
     this.context = createCircuitContext(
@@ -71,23 +67,6 @@ export class MintableUnshieldedTokenSimulator {
 
   getLedger(): Ledger {
     return ledger(this.context.currentQueryContext.state);
-  }
-
-  getPrivateState(): MintablePrivateState {
-    return this.context.currentPrivateState;
-  }
-
-  /**
-   * Swap the minter secret in private state, used to test that a caller who does
-   * not know the committed secret is rejected. The on-chain `minter` commitment is
-   * unchanged, so authorization must fail.
-   */
-  setMinterSecret(secret: Uint8Array): this {
-    this.context = {
-      ...this.context,
-      currentPrivateState: createMintablePrivateState(secret),
-    };
-    return this;
   }
 
   name(): string {
@@ -110,14 +89,10 @@ export class MintableUnshieldedTokenSimulator {
     return this.run((ctx) => this.contract.impureCircuits.mint(ctx, recipient, amount));
   }
 
-  burn(amount: bigint): [] {
-    return this.run((ctx) => this.contract.impureCircuits.burn(ctx, amount));
-  }
-
   private run<R>(
-    fn: (ctx: CircuitContext<MintablePrivateState>) => {
+    fn: (ctx: CircuitContext<EmptyPrivateState>) => {
       result: R;
-      context: CircuitContext<MintablePrivateState>;
+      context: CircuitContext<EmptyPrivateState>;
     },
   ): R {
     const { result, context } = fn(this.context);

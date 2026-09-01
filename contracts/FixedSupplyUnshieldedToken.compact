@@ -6,12 +6,12 @@
 // Example issuer: a single-color, fixed-supply native unshielded token.
 //
 // The whole supply is minted once, then the contract is done. The mint runs in a
-// one-shot `initialize()` after deploy, not in the constructor: during
+// one-shot `mintSupply()` after deploy, not in the constructor: during
 // construction `kernel.self()` is a zero placeholder (the address is derived from
 // the initial state the constructor produces), which would color the coins wrong.
-// `initialize()` runs with the real address.
+// `mintSupply()` runs with the real address.
 //
-// `initialize()` needs no authorization: the recipient and amount are fixed at
+// `mintSupply()` needs no authorization: the recipient and amount are fixed at
 // construction, so whoever calls it only performs the deployer's intent, and the
 // `minted` flag makes it one-shot.
 
@@ -24,7 +24,7 @@ import "./modules/NativeUnshieldedToken" prefix Token_;
 // the color and would orphan every outstanding UTXO.
 export sealed ledger domain: Bytes<32>;
 
-// Mint target and amount, fixed at construction so `initialize()` can stay ungated.
+// Mint target and amount, fixed at construction so `mintSupply()` can stay ungated.
 sealed ledger mintRecipient: Either<ContractAddress, UserAddress>;
 sealed ledger mintAmount: Uint<64>;
 
@@ -47,7 +47,7 @@ constructor(
 
 // Mint the whole supply to the fixed recipient. Runs once (the `minted` flag), and
 // runs after deploy so `kernel.self()` is the real address.
-export circuit initialize(): [] {
+export circuit mintSupply(): [] {
   assert(!minted, "FixedSupply: already minted");
   minted = true;
   Token__mint(domain, mintRecipient, mintAmount);

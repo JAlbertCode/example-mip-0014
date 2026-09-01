@@ -10,7 +10,6 @@ import {
 const bytes32 = (fill?: number): Uint8Array =>
   fill === undefined ? new Uint8Array(randomBytes(32)) : new Uint8Array(32).fill(fill);
 
-const MINTER_SECRET = bytes32(7);
 const DOMAIN = bytes32(1);
 
 const baseParams = (): SimulatorParams => ({
@@ -18,12 +17,16 @@ const baseParams = (): SimulatorParams => ({
   symbol: 'EXTKN',
   decimals: 6n,
   domain: DOMAIN,
-  minterSecret: MINTER_SECRET,
 });
 
 const isAllZero = (b: Uint8Array): boolean => b.every((x) => x === 0);
 
-describe('mintable native unshielded token', () => {
+// The mintable example is permissionless by design: `mint` has no access control,
+// so anyone can call it. That suits open-contribution and game-style tokens;
+// restricting issuance is a separate policy, out of scope for MIP-0014. Burning is
+// a native wallet send, not a contract circuit, so it is not tested here. These
+// tests exercise the open token mechanics.
+describe('mintable native unshielded token (permissionless)', () => {
   let token: MintableUnshieldedTokenSimulator;
 
   beforeEach(() => {
@@ -70,21 +73,10 @@ describe('mintable native unshielded token', () => {
     it('reverts on a zero recipient', () => {
       expect(() => token.mint(ZERO_USER, 1_000n)).toThrow(/zero address/);
     });
-  });
 
-  describe('mint authorization (committed secret)', () => {
-    it('succeeds for a caller proving the committed secret', () => {
+    it('mints at will with no authorization (anyone can call)', () => {
       expect(() => token.mint(toUser(bytes32(9)), 1_000n)).not.toThrow();
-    });
-
-    it('fails for a wrong secret', () => {
-      token.setMinterSecret(bytes32(0xff));
-      expect(() => token.mint(toUser(bytes32(9)), 1_000n)).toThrow(/only minter/);
-    });
-
-    it('gates burn as well', () => {
-      token.setMinterSecret(bytes32(0xff));
-      expect(() => token.burn(100n)).toThrow(/only minter/);
+      expect(() => token.mint(toUser(bytes32(10)), 2_000n)).not.toThrow();
     });
   });
 });

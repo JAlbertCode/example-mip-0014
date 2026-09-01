@@ -18,7 +18,7 @@ const baseParams = (): FixedSupplyParams => ({
 const isAllZero = (b: Uint8Array): boolean => b.every((x) => x === 0);
 
 // A fixed-supply issuer composes the core module alone: no authorization, no
-// witness. The supply is minted by a one-shot `initialize()` after deploy (not in
+// witness. The supply is minted by a one-shot `mintSupply()` after deploy (not in
 // the constructor, where `kernel.self()` is a placeholder).
 describe('fixed-supply native unshielded token (no authorization)', () => {
   let token: FixedSupplyUnshieldedTokenSimulator;
@@ -44,12 +44,12 @@ describe('fixed-supply native unshielded token (no authorization)', () => {
     expect(token.tokenColor()).not.toEqual(other.tokenColor());
   });
 
-  it('mints once via initialize, with no authorization', () => {
-    expect(() => token.initialize()).not.toThrow();
+  it('mints once via mintSupply, with no authorization', () => {
+    expect(() => token.mintSupply()).not.toThrow();
   });
 
-  it('rejects a second initialize (one-shot)', () => {
-    token.initialize();
-    expect(() => token.initialize()).toThrow(/already minted/);
+  it('rejects a second mintSupply (one-shot)', () => {
+    token.mintSupply();
+    expect(() => token.mintSupply()).toThrow(/already minted/);
   });
 });

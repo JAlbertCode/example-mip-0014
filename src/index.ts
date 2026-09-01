@@ -15,11 +15,3 @@ export {
 
 // Recipient helpers.
 export { type Recipient, toUser, toContract, ZERO_USER } from './recipient.js';
-
-// Mintable authorization: witness, private state, and off-chain commitment.
-export {
-  witnesses,
-  createMintablePrivateState,
-  type MintablePrivateState,
-} from './witnesses.js';
-export { authPublicKey, MINTER_DOMAIN_SEP } from './commitment.js';

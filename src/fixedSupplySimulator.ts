@@ -1,11 +1,11 @@
 // In-memory simulator for the fixed-supply example issuer.
 //
 // The fixed-supply token composes the core module alone, with no authorization
-// and no witness. It mints its whole supply via a one-shot initialize() after
+// and no witness. It mints its whole supply via a one-shot mintSupply() after
 // deploy and exposes only metadata circuits.
 //
 // Scope: the in-memory runtime does not surface unshielded coin outputs, so this
-// confirms the token deploys, mints once via initialize(), and reads back metadata
+// confirms the token deploys, mints once via mintSupply(), and reads back metadata
 // and color. It does not observe the minted coins themselves.
 
 import {
@@ -87,8 +87,8 @@ export class FixedSupplyUnshieldedTokenSimulator {
   }
 
   /** One-shot mint of the whole supply. Runs after deploy, so `kernel.self()` is real. */
-  initialize(): [] {
-    return this.run((ctx) => this.contract.impureCircuits.initialize(ctx));
+  mintSupply(): [] {
+    return this.run((ctx) => this.contract.impureCircuits.mintSupply(ctx));
   }
 
   private run<R>(

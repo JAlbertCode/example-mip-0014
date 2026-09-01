@@ -8,13 +8,24 @@
 // A composition demonstration, not part of the core primitive. It:
 //   - fixes one domain (single-color issuer) in a sealed field;
 //   - re-exposes the core token's metadata and color for wallet discovery;
-//   - gates `mint`/`burn` with the composable hash-commitment auth module.
+//   - exposes permissionless mint-at-will over the core primitive.
+//
+// Mint here is OPEN: anyone can call it. That is a deliberate, valid
+// configuration, not an oversight. Permissionless issuance is the right primitive
+// for things like a shared gallery or guestbook anyone can add to, a public
+// canvas where a mint places a tile, community faucets, or open participation
+// drops. When an issuer instead needs to restrict who may mint, that is a
+// separate authorization policy composed over this circuit, out of scope for
+// MIP-0014 and expected to be its own proposal. This example shows the open end
+// of that spectrum.
+//
+// Note there is no burn circuit: burning is a native wallet send to the all-zeroes
+// `UserAddress`, not a contract call, so it needs no circuit here.
 
 pragma language_version 0.23;
 
 import CompactStandardLibrary;
 import "./modules/NativeUnshieldedToken" prefix Token_;
-import "./modules/MintAuthorization" prefix Auth_;
 
 // Immutable domain separator for this issuer's single color. Changing it changes
 // the color and would orphan every outstanding UTXO.
@@ -25,11 +36,8 @@ constructor(
   symbol_: Opaque<"string">,
   decimals_: Uint<8>,
   domain_: Bytes<32>,
-  // Commitment = authPublicKey(minterSecret), computed off-chain by the issuer.
-  minterCommitment_: Bytes<32>,
 ) {
   Token_initialize(name_, symbol_, decimals_);
-  Auth_initialize(minterCommitment_);
   domain = disclose(domain_);
 }
 
@@ -52,14 +60,11 @@ export circuit tokenColor(): Bytes<32> {
   return Token_tokenColor(domain);
 }
 
-// --- Guarded issuance: auth gate composed with the core primitive -----------
+// --- Issuance over the core primitive ---------------------------------------
+//
+// Open by design (see the note at the top): anyone can mint. To restrict
+// issuance, compose an authorization policy over this circuit.
 
 export circuit mint(recipient: Either<ContractAddress, UserAddress>, amount: Uint<64>): Bytes<32> {
-  Auth_assertMinter();
   return Token__mint(domain, recipient, amount);
-}
-
-export circuit burn(amount: Uint<128>): [] {
-  Auth_assertMinter();
-  Token__burn(domain, amount);
 }
