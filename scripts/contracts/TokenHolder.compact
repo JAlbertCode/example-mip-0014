@@ -1,0 +1,10 @@
+// Test-only receiver for MIP-0014's "transfer into a contract" integration test.
+// Not part of the standard: any contract can hold unshielded tokens this way.
+
+pragma language_version >= 0.29;
+
+import CompactStandardLibrary;
+
+export circuit deposit(color: Bytes<32>, amount: Uint<128>): [] {
+  receiveUnshielded(disclose(color), disclose(amount));
+}

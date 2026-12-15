@@ -1,72 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Reference implementation of MIP-0014, Native Unshielded Token Standard:
-// https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0014-native-unshielded-token.md
-//
-// Example issuer: a single-color, fixed-supply native unshielded token.
-//
-// The whole supply is minted once, then the contract is done. The mint runs in a
-// one-shot `mintSupply()` after deploy, not in the constructor: during
-// construction `kernel.self()` is a zero placeholder (the address is derived from
-// the initial state the constructor produces), which would color the coins wrong.
-// `mintSupply()` runs with the real address.
-//
-// `mintSupply()` needs no authorization: the recipient and amount are fixed at
-// construction, so whoever calls it only performs the deployer's intent, and the
-// `minted` flag makes it one-shot.
+// MIP-0014 example: fixed supply. The whole supply is minted once by
+// mintSupply(), after deploy, because kernel.self() is only a placeholder in the
+// constructor. The deployer must freeze the contract's maintenance authority
+// no later than mintSupply() (see README).
 
-pragma language_version 0.23;
+pragma language_version >= 0.29;
 
 import CompactStandardLibrary;
 import "./modules/NativeUnshieldedToken" prefix Token_;
 
-// Immutable domain separator for this issuer's single color. Changing it changes
-// the color and would orphan every outstanding UTXO.
-export sealed ledger domain: Bytes<32>;
-
-// Mint target and amount, fixed at construction so `mintSupply()` can stay ungated.
-sealed ledger mintRecipient: Either<ContractAddress, UserAddress>;
-sealed ledger mintAmount: Uint<64>;
-
-// One-shot guard.
+sealed ledger domain: Bytes<32>;
+sealed ledger recipient: Either<ContractAddress, UserAddress>;
+sealed ledger amount: Uint<64>;
 ledger minted: Boolean;
 
 constructor(
-  name_: Opaque<"string">,
-  symbol_: Opaque<"string">,
-  decimals_: Uint<8>,
   domain_: Bytes<32>,
-  recipient: Either<ContractAddress, UserAddress>,
-  amount: Uint<64>,
+  recipient_: Either<ContractAddress, UserAddress>,
+  amount_: Uint<64>,
 ) {
-  Token_initialize(name_, symbol_, decimals_);
   domain = disclose(domain_);
-  mintRecipient = disclose(recipient);
-  mintAmount = disclose(amount);
+  recipient = disclose(recipient_);
+  amount = disclose(amount_);
 }
 
-// Mint the whole supply to the fixed recipient. Runs once (the `minted` flag), and
-// runs after deploy so `kernel.self()` is the real address.
-export circuit mintSupply(): [] {
-  assert(!minted, "FixedSupply: already minted");
+export circuit mintSupply(): Bytes<32> {
+  assert(!minted, "already minted");
   minted = true;
-  Token__mint(domain, mintRecipient, mintAmount);
+  return Token__mint(domain, recipient, amount);
 }
 
-// --- Metadata & discovery (the only other circuits this token exposes) -------
-
-export circuit name(): Opaque<"string"> {
-  return Token_name();
-}
-
-export circuit symbol(): Opaque<"string"> {
-  return Token_symbol();
-}
-
-export circuit decimals(): Uint<8> {
-  return Token_decimals();
-}
-
-export circuit tokenColor(): Bytes<32> {
-  return Token_tokenColor(domain);
+// The token's name, symbol and decimals (MIP-0018). Edit these for your token.
+export circuit publishMetadata(): [] {
+  Token__publishMetadata<14, 4>(domain, "MIP-0014 Fixed", "MFIX", 0);
 }

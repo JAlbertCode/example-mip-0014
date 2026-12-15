@@ -1,102 +1,80 @@
-// In-memory simulator for the mintable example issuer.
-//
-// Wraps the compiled contract with the raw `@midnight-ntwrk/compact-runtime`
-// circuit-context machinery so tests read like plain method calls. No proof
-// server or devnet is required; circuits run against an in-memory ledger.
-//
-// The mintable example is permissionless: `mint` has no access control, so anyone
-// can call it. That is a valid configuration for open-contribution and game-style
-// tokens; restricting issuance is a separate policy, out of scope for MIP-0014.
-//
-// There is no burn method: burning is a native wallet send to the all-zeroes
-// `UserAddress`, not a contract circuit, so it is not exercised through the
-// contract here.
+// In-memory simulators for the two example issuers. They run the compiled
+// circuits against an in-memory ledger: no proof server or network.
 
 import {
+  type ChargedState,
   type CircuitContext,
+  type CircuitResults,
+  type ContractState,
+  type LogEvent,
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
 } from '@midnight-ntwrk/compact-runtime';
-import {
-  Contract,
-  type Ledger,
-  ledger,
-} from '../contracts/managed/mintable-unshielded-token/contract/index.js';
-import type { Recipient } from './recipient.js';
+import * as Fixed from '../contracts/managed/fixed-supply-unshielded-token/contract/index.js';
+import * as Mintable from '../contracts/managed/mintable-unshielded-token/contract/index.js';
 
-// The mintable example declares no witnesses: it has no authorization.
-type EmptyPrivateState = Record<string, never>;
+type PS = Record<string, never>;
+const COIN_PK = '0'.repeat(64);
 
-export type SimulatorParams = {
-  name: string;
-  symbol: string;
-  decimals: bigint;
-  /** 32-byte domain separator; immutable once deployed. */
-  domain: Uint8Array;
-  contractAddress?: string;
-  coinPublicKey?: string;
-};
+/** `Either<ContractAddress, UserAddress>` as the compiled contracts expect it. */
+export type Recipient = { is_left: boolean; left: { bytes: Uint8Array }; right: { bytes: Uint8Array } };
 
-export class MintableUnshieldedTokenSimulator {
-  readonly contractAddress: string;
-  private readonly contract: Contract<EmptyPrivateState>;
-  private context: CircuitContext<EmptyPrivateState>;
+export const toUser = (bytes: Uint8Array): Recipient => ({
+  is_left: false,
+  left: { bytes: new Uint8Array(32) },
+  right: { bytes },
+});
 
-  constructor(params: SimulatorParams) {
-    const coinPK = params.coinPublicKey ?? '0'.repeat(64);
-    this.contractAddress = params.contractAddress ?? sampleContractAddress();
-    // No witnesses: the mintable example uses no authorization.
-    this.contract = new Contract<EmptyPrivateState>({});
+/** Runs circuits one after another, carrying state forward and collecting events. */
+class Runner {
+  readonly events: LogEvent[] = [];
+  private state: ChargedState;
 
-    const init = this.contract.initialState(
-      createConstructorContext({}, coinPK),
-      params.name,
-      params.symbol,
-      params.decimals,
-      params.domain,
-    );
-
-    this.context = createCircuitContext(
-      this.contractAddress,
-      init.currentZswapLocalState,
-      init.currentContractState,
-      init.currentPrivateState,
-    );
+  constructor(readonly address: string, initial: ContractState) {
+    this.state = initial.data;
   }
 
-  getLedger(): Ledger {
-    return ledger(this.context.currentQueryContext.state);
-  }
-
-  name(): string {
-    return this.run((ctx) => this.contract.impureCircuits.name(ctx));
-  }
-
-  symbol(): string {
-    return this.run((ctx) => this.contract.impureCircuits.symbol(ctx));
-  }
-
-  decimals(): bigint {
-    return this.run((ctx) => this.contract.impureCircuits.decimals(ctx));
-  }
-
-  tokenColor(): Uint8Array {
-    return this.run((ctx) => this.contract.impureCircuits.tokenColor(ctx));
-  }
-
-  mint(recipient: Recipient, amount: bigint): Uint8Array {
-    return this.run((ctx) => this.contract.impureCircuits.mint(ctx, recipient, amount));
-  }
-
-  private run<R>(
-    fn: (ctx: CircuitContext<EmptyPrivateState>) => {
-      result: R;
-      context: CircuitContext<EmptyPrivateState>;
-    },
-  ): R {
-    const { result, context } = fn(this.context);
-    this.context = context;
+  async run<R>(circuitId: string, fn: (ctx: CircuitContext<PS>) => Promise<CircuitResults<PS, R>>): Promise<R> {
+    const ctx = createCircuitContext<PS>({
+      circuitId,
+      contractAddress: this.address,
+      coinPublicKeyOrZswapState: COIN_PK,
+      contractState: this.state,
+      privateState: {},
+    });
+    const { result, context } = await fn(ctx);
+    this.state = context.queryContexts[this.address].state;
+    this.events.push(...context.events);
     return result;
   }
 }
+
+export const deployFixedSupply = async (
+  domain: Uint8Array,
+  recipient: Recipient,
+  amount: bigint,
+  address = sampleContractAddress(),
+) => {
+  const contract = new Fixed.Contract<PS>({});
+  const init = await contract.initialState(createConstructorContext({}, COIN_PK), domain, recipient, amount);
+  const r = new Runner(address, init.currentContractState);
+  return {
+    events: r.events,
+    mintSupply: () => r.run('mintSupply', (ctx) => contract.impureCircuits.mintSupply(ctx)),
+    publishMetadata: () => r.run('publishMetadata', (ctx) => contract.impureCircuits.publishMetadata(ctx)),
+  };
+};
+
+export const deployMintable = async (domain: Uint8Array, address = sampleContractAddress()) => {
+  const contract = new Mintable.Contract<PS>({});
+  const init = await contract.initialState(createConstructorContext({}, COIN_PK), domain);
+  const r = new Runner(address, init.currentContractState);
+  return {
+    address,
+    events: r.events,
+    mint: (recipient: Recipient, amount: bigint) =>
+      r.run('mint', (ctx) => contract.impureCircuits.mint(ctx, recipient, amount)),
+    publishMetadata: () => r.run('publishMetadata', (ctx) => contract.impureCircuits.publishMetadata(ctx)),
+  };
+};

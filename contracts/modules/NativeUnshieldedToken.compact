@@ -1,74 +1,60 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Reference implementation of MIP-0014, Native Unshielded Token Standard:
-// https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0014-native-unshielded-token.md
-//
-// Native unshielded token: core module. The contract is an issuer, not a
-// custodian: it mints supply and exposes metadata, nothing else. Holding,
-// transfer, receipt, balance, and burning are native ledger operations.
-//
-// Burning is not a circuit here: a contract can only send coins it custodies, so
-// a contract-mediated burn would take custody first, the very thing this standard
-// avoids. A holder burns by spending their UTXO to the all-zeroes `UserAddress`
-// (`default<UserAddress>`), which no key can sign for; burned supply is read from
-// the live UTXO set.
-//
-// `_mint` carries no authorization; gating is a policy the composer adds. `domain`
-// is a parameter, not stored, so one deployment issues many colors, one per
-// domain: `tokenType(domain, thisContractAddress)`.
+// MIP-0014 core module: an issuer, not a custodian. It mints and publishes
+// MIP-0018 metadata; holding, transfer and burning are native ledger operations.
 
-pragma language_version 0.23;
+pragma language_version >= 0.29;
 
 module NativeUnshieldedToken {
   import CompactStandardLibrary;
 
-  // Identity is the color, not these labels. Read through the getters.
-  sealed ledger _name: Opaque<"string">;
-  sealed ledger _symbol: Opaque<"string">;
-  sealed ledger _decimals: Uint<8>;
+  // Domains whose metadata has been published.
+  ledger _published: Set<Bytes<32>>;
 
-  export circuit initialize(
-    name_: Opaque<"string">,
-    symbol_: Opaque<"string">,
-    decimals_: Uint<8>,
+  // One MIP-0018 record: keyLen | key | valType | valLen | value.
+  struct Record<#K, #V> {
+    keyLen: Uint<8>;
+    key: Bytes<K>;
+    valType: Uint<8>;
+    valLen: Uint<8>;
+    value: Bytes<V>;
+  }
+
+  pure circuit record<#K, #V>(key: Bytes<K>, valType: Uint<8>, value: Bytes<V>): Record<K, V> {
+    return Record<K, V> { keyLen: K, key: key, valType: valType, valLen: V, value: value };
+  }
+
+  // Emits the token's MIP-0018 metadata, once per domain: the domain, kind 2,
+  // the given name, symbol and decimals, and standards "mip-0014".
+  export circuit _publishMetadata<#N, #S>(
+    domain: Bytes<32>,
+    name: Bytes<N>,
+    symbol: Bytes<S>,
+    decimals: Uint<8>,
   ): [] {
-    _name = disclose(name_);
-    _symbol = disclose(symbol_);
-    _decimals = disclose(decimals_);
+    assert(!_published.member(disclose(domain)), "metadata already published");
+    _published.insert(disclose(domain));
+    const payload = serialize<[Bytes<32>, Uint<8>, Record<4, N>, Record<6, S>, Record<8, 1>, Record<9, 8>], 256>([
+      domain,
+      2,
+      record<4, N>("name", 1, name),
+      record<6, S>("symbol", 1, symbol),
+      record<8, 1>("decimals", 2, decimals as Bytes<1>),
+      record<9, 8>("standards", 1, "mip-0014"),
+    ]);
+    emit(Misc { name: pad(32, "mip-0018:token-metadata[v1]"), payload: payload });
   }
 
-  export circuit name(): Opaque<"string"> {
-    return _name;
-  }
-
-  export circuit symbol(): Opaque<"string"> {
-    return _symbol;
-  }
-
-  export circuit decimals(): Uint<8> {
-    return _decimals;
-  }
-
-  // Derived at call time: in a constructor `kernel.self()` is a placeholder, so a
-  // stored color would be wrong.
-  export circuit tokenColor(domain: Bytes<32>): Bytes<32> {
-    return tokenType(disclose(domain), kernel.self());
-  }
-
-  // Mint `amount` of the `domain` color to `recipient`; returns the color. Reverts
-  // on a zero recipient. Unshielded mints are public, so arguments are disclosed.
+  // Mints `amount` of color tokenType(domain, self) and returns the color.
   export circuit _mint(
     domain: Bytes<32>,
     recipient: Either<ContractAddress, UserAddress>,
     amount: Uint<64>,
   ): Bytes<32> {
-    assert(!isZeroRecipient(recipient), "NativeUnshieldedToken: mint to the zero address");
+    assert(recipient.is_left
+             ? recipient.left != default<ContractAddress>
+             : recipient.right != default<UserAddress>,
+           "mint to the zero address");
     return mintUnshieldedToken(disclose(domain), disclose(amount), disclose(recipient));
-  }
-
-  circuit isZeroRecipient(recipient: Either<ContractAddress, UserAddress>): Boolean {
-    return recipient.is_left
-      ? recipient.left == default<ContractAddress>
-      : recipient.right == default<UserAddress>;
   }
 }

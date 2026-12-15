@@ -1,70 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Reference implementation of MIP-0014, Native Unshielded Token Standard:
-// https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0014-native-unshielded-token.md
-//
-// Example issuer: a single-color, mintable native unshielded token.
-//
-// A composition demonstration, not part of the core primitive. It:
-//   - fixes one domain (single-color issuer) in a sealed field;
-//   - re-exposes the core token's metadata and color for wallet discovery;
-//   - exposes permissionless mint-at-will over the core primitive.
-//
-// Mint here is OPEN: anyone can call it. That is a deliberate, valid
-// configuration, not an oversight. Permissionless issuance is the right primitive
-// for things like a shared gallery or guestbook anyone can add to, a public
-// canvas where a mint places a tile, community faucets, or open participation
-// drops. When an issuer instead needs to restrict who may mint, that is a
-// separate authorization policy composed over this circuit, out of scope for
-// MIP-0014 and expected to be its own proposal. This example shows the open end
-// of that spectrum.
-//
-// Note there is no burn circuit: burning is a native wallet send to the all-zeroes
-// `UserAddress`, not a contract call, so it needs no circuit here.
+// MIP-0014 example: mintable. mint() is open to anyone by design; restricting
+// who may mint is an authorization policy layered on top, out of scope here.
 
-pragma language_version 0.23;
+pragma language_version >= 0.29;
 
 import CompactStandardLibrary;
 import "./modules/NativeUnshieldedToken" prefix Token_;
 
-// Immutable domain separator for this issuer's single color. Changing it changes
-// the color and would orphan every outstanding UTXO.
-export sealed ledger domain: Bytes<32>;
+sealed ledger domain: Bytes<32>;
 
-constructor(
-  name_: Opaque<"string">,
-  symbol_: Opaque<"string">,
-  decimals_: Uint<8>,
-  domain_: Bytes<32>,
-) {
-  Token_initialize(name_, symbol_, decimals_);
+constructor(domain_: Bytes<32>) {
   domain = disclose(domain_);
 }
 
-// --- Metadata and discovery -------------------------------------------------
-
-export circuit name(): Opaque<"string"> {
-  return Token_name();
-}
-
-export circuit symbol(): Opaque<"string"> {
-  return Token_symbol();
-}
-
-export circuit decimals(): Uint<8> {
-  return Token_decimals();
-}
-
-// Single-color convenience wrapper over the core `tokenColor(domain)`.
-export circuit tokenColor(): Bytes<32> {
-  return Token_tokenColor(domain);
-}
-
-// --- Issuance over the core primitive ---------------------------------------
-//
-// Open by design (see the note at the top): anyone can mint. To restrict
-// issuance, compose an authorization policy over this circuit.
-
 export circuit mint(recipient: Either<ContractAddress, UserAddress>, amount: Uint<64>): Bytes<32> {
   return Token__mint(domain, recipient, amount);
+}
+
+// The token's name, symbol and decimals (MIP-0018). Edit these for your token.
+export circuit publishMetadata(): [] {
+  Token__publishMetadata<17, 4>(domain, "MIP-0014 Mintable", "MMNT", 0);
 }

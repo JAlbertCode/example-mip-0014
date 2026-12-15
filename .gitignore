@@ -3,6 +3,6 @@ contracts/managed/
 *.log
 .DS_Store
 
-# Local tooling settings (not part of the reference)
-.claude/
-.midnight-expert/
+# Local wallet seeds and wallet/deploy state (test wallets only)
+.env
+scripts/.state/
