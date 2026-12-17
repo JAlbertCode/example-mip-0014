@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "compile": "compact compile contracts/FixedSupplyUnshieldedToken.compact contracts/managed/fixed-supply-unshielded-token && compact compile contracts/MintableUnshieldedToken.compact contracts/managed/mintable-unshielded-token && compact compile scripts/contracts/TokenHolder.compact contracts/managed/token-holder",
+    "compile": "compact compile +0.37.0 contracts/FixedSupplyUnshieldedToken.compact contracts/managed/fixed-supply-unshielded-token && compact compile +0.37.0 contracts/MintableUnshieldedToken.compact contracts/managed/mintable-unshielded-token && compact compile +0.37.0 scripts/contracts/TokenHolder.compact contracts/managed/token-holder && compact compile +0.37.0 scripts/contracts/TokenReader.compact contracts/managed/token-reader",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "verify": "tsx scripts/verify.ts",

@@ -1,60 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// MIP-0014 core module: an issuer, not a custodian. It mints and publishes
-// MIP-0018 metadata; holding, transfer and burning are native ledger operations.
+// MIP-0014 core module: an issuer, not a custodian. It issues one token: it mints
+// it and publishes its MIP-0018 metadata; holding, transfer and burning are native
+// ledger operations.
 
 pragma language_version >= 0.29;
 
 module NativeUnshieldedToken {
   import CompactStandardLibrary;
 
-  // Domains whose metadata has been published.
-  ledger _published: Set<Bytes<32>>;
+  // The token's domain and decimals, set once by _initialize in the constructor.
+  sealed ledger _domain: Bytes<32>;
+  sealed ledger _decimals: Uint<8>;
+  // Whether the metadata is published.
+  ledger _published: Boolean;
 
-  // One MIP-0018 record: keyLen | key | valType | valLen | value.
-  struct Record<#K, #V> {
-    keyLen: Uint<8>;
-    key: Bytes<K>;
-    valType: Uint<8>;
-    valLen: Uint<8>;
-    value: Bytes<V>;
+  pure circuit bytes<#K>(x: Bytes<K>): Vector<K, Uint<8>> {
+    return x as Vector<K, Uint<8>>;
   }
 
-  pure circuit record<#K, #V>(key: Bytes<K>, valType: Uint<8>, value: Bytes<V>): Record<K, V> {
-    return Record<K, V> { keyLen: K, key: key, valType: valType, valLen: V, value: value };
+  // Call from the constructor. Both are sealed, so no circuit can change them.
+  export circuit _initialize(domain: Bytes<32>, decimals: Uint<8>): [] {
+    _domain = disclose(domain);
+    _decimals = disclose(decimals);
   }
 
-  // Emits the token's MIP-0018 metadata, once per domain: the domain, kind 2,
-  // the given name, symbol and decimals, and standards "mip-0014".
-  export circuit _publishMetadata<#N, #S>(
-    domain: Bytes<32>,
-    name: Bytes<N>,
-    symbol: Bytes<S>,
-    decimals: Uint<8>,
-  ): [] {
-    assert(!_published.member(disclose(domain)), "metadata already published");
-    _published.insert(disclose(domain));
-    const payload = serialize<[Bytes<32>, Uint<8>, Record<4, N>, Record<6, S>, Record<8, 1>, Record<9, 8>], 256>([
-      domain,
-      2,
-      record<4, N>("name", 1, name),
-      record<6, S>("symbol", 1, symbol),
-      record<8, 1>("decimals", 2, decimals as Bytes<1>),
-      record<9, 8>("standards", 1, "mip-0014"),
-    ]);
-    emit(Misc { name: pad(32, "mip-0018:token-metadata[v1]"), payload: payload });
+  // Emits the token's MIP-0018 metadata, once: the domain, kind 2, the given
+  // name and symbol, the decimals, and standards "mip-0014".
+  export circuit _publishMetadata<#N, #S>(name: Bytes<N>, symbol: Bytes<S>): [] {
+    assert(!_published, "metadata already published");
+    assert(N > 0 && S > 0, "empty name or symbol"); // MIP-0018 treats an empty one as unusable
+    assert(N + S <= 175, "name and symbol too long"); // the other fields take 81 of the 256 bytes
+    _published = true;
+    // Built byte by byte, not with serialize, whose output gains version bytes in
+    // Compact 0.38. Each record is keyLen | key | valType | valLen | value.
+    const payload = [
+      ...bytes<32>(_domain), 2,
+      4, ...bytes<4>("name"), 1, N, ...bytes<N>(name),
+      6, ...bytes<6>("symbol"), 1, S, ...bytes<S>(symbol),
+      8, ...bytes<8>("decimals"), 2, 1, _decimals,
+      9, ...bytes<9>("standards"), 1, 8, ...bytes<8>("mip-0014"),
+      ...default<Vector<256, Uint<8>>>,
+    ];
+    emit(Misc { name: pad(32, "mip-0018:token-metadata[v1]"), payload: slice<256>(payload, 0) as Bytes<256> });
   }
 
-  // Mints `amount` of color tokenType(domain, self) and returns the color.
-  export circuit _mint(
-    domain: Bytes<32>,
-    recipient: Either<ContractAddress, UserAddress>,
-    amount: Uint<64>,
-  ): Bytes<32> {
+  // Mints `amount` of the token and returns its color.
+  // The metadata must be published first, and the recipient and amount must be nonzero.
+  export circuit _mint(recipient: Either<ContractAddress, UserAddress>, amount: Uint<64>): Bytes<32> {
+    assert(_published, "metadata not published");
     assert(recipient.is_left
              ? recipient.left != default<ContractAddress>
              : recipient.right != default<UserAddress>,
            "mint to the zero address");
-    return mintUnshieldedToken(disclose(domain), disclose(amount), disclose(recipient));
+    assert(amount > 0, "mint of zero");
+    return mintUnshieldedToken(_domain, disclose(amount), disclose(recipient));
+  }
+
+  // MIP-0011's getters, which an issuer exports as tokenColor() and decimals().
+  export circuit _tokenColor(): Bytes<32> {
+    return tokenType(_domain, kernel.self());
+  }
+
+  export circuit _getDecimals(): Uint<8> {
+    return _decimals;
   }
 }

@@ -6,6 +6,7 @@ import {
   type CircuitContext,
   type CircuitResults,
   type ContractState,
+  type Effects,
   type LogEvent,
   createCircuitContext,
   createConstructorContext,
@@ -26,9 +27,16 @@ export const toUser = (bytes: Uint8Array): Recipient => ({
   right: { bytes },
 });
 
+export const toContract = (bytes: Uint8Array): Recipient => ({
+  is_left: true,
+  left: { bytes },
+  right: { bytes: new Uint8Array(32) },
+});
+
 /** Runs circuits one after another, carrying state forward and collecting events. */
 class Runner {
   readonly events: LogEvent[] = [];
+  lastEffects?: Effects;
   private state: ChargedState;
 
   constructor(readonly address: string, initial: ContractState) {
@@ -45,6 +53,7 @@ class Runner {
     });
     const { result, context } = await fn(ctx);
     this.state = context.queryContexts[this.address].state;
+    this.lastEffects = context.queryContexts[this.address].effects;
     this.events.push(...context.events);
     return result;
   }
@@ -60,9 +69,13 @@ export const deployFixedSupply = async (
   const init = await contract.initialState(createConstructorContext({}, COIN_PK), domain, recipient, amount);
   const r = new Runner(address, init.currentContractState);
   return {
+    address,
     events: r.events,
+    lastEffects: () => r.lastEffects,
     mintSupply: () => r.run('mintSupply', (ctx) => contract.impureCircuits.mintSupply(ctx)),
     publishMetadata: () => r.run('publishMetadata', (ctx) => contract.impureCircuits.publishMetadata(ctx)),
+    tokenColor: () => r.run('tokenColor', (ctx) => contract.impureCircuits.tokenColor(ctx)),
+    decimals: () => r.run('decimals', (ctx) => contract.impureCircuits.decimals(ctx)),
   };
 };
 
@@ -73,8 +86,11 @@ export const deployMintable = async (domain: Uint8Array, address = sampleContrac
   return {
     address,
     events: r.events,
+    lastEffects: () => r.lastEffects,
     mint: (recipient: Recipient, amount: bigint) =>
       r.run('mint', (ctx) => contract.impureCircuits.mint(ctx, recipient, amount)),
     publishMetadata: () => r.run('publishMetadata', (ctx) => contract.impureCircuits.publishMetadata(ctx)),
+    tokenColor: () => r.run('tokenColor', (ctx) => contract.impureCircuits.tokenColor(ctx)),
+    decimals: () => r.run('decimals', (ctx) => contract.impureCircuits.decimals(ctx)),
   };
 };

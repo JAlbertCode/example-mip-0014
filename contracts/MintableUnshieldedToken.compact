@@ -8,17 +8,24 @@ pragma language_version >= 0.29;
 import CompactStandardLibrary;
 import "./modules/NativeUnshieldedToken" prefix Token_;
 
-sealed ledger domain: Bytes<32>;
-
 constructor(domain_: Bytes<32>) {
-  domain = disclose(domain_);
+  Token__initialize(domain_, 2); // the token's decimals: edit for your token
 }
 
 export circuit mint(recipient: Either<ContractAddress, UserAddress>, amount: Uint<64>): Bytes<32> {
-  return Token__mint(domain, recipient, amount);
+  return Token__mint(recipient, amount);
 }
 
-// The token's name, symbol and decimals (MIP-0018). Edit these for your token.
+// The token's name and symbol (MIP-0018). Edit these for your token.
 export circuit publishMetadata(): [] {
-  Token__publishMetadata<17, 4>(domain, "MIP-0014 Mintable", "MMNT", 0);
+  Token__publishMetadata<17, 4>("MIP-0014 Mintable", "MMNT");
+}
+
+// MIP-0011's getters, for other contracts.
+export circuit tokenColor(): Bytes<32> {
+  return Token__tokenColor();
+}
+
+export circuit decimals(): Uint<8> {
+  return Token__getDecimals();
 }
